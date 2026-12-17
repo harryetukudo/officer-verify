@@ -1,0 +1,22 @@
+{% extends "public/base.html" %}
+{% block title %}Check a report{% endblock %}
+{% block content %}
+{% if searched %}
+  {% if report %}
+    <div class="result ok"><h2>{{ report.reference }}</h2>
+      <dl><dt>Status</dt><dd>{{ report.get_status_display }}</dd>
+      <dt>Received</dt><dd>{{ report.created_at|date:"j M Y" }}</dd></dl>
+      {% if report.public_update %}<p style="margin-bottom:0">{{ report.public_update }}</p>{% endif %}
+    </div>
+  {% else %}
+    <div class="result bad"><h2>Not found</h2><p style="margin:0">Check the reference and try again.</p></div>
+  {% endif %}
+{% endif %}
+<div class="card">
+  <h1 style="margin-top:0;font-size:22px">Check a report</h1>
+  <form method="post">{% csrf_token %}
+    {{ form.reference.label_tag }}{{ form.reference }}{{ form.reference.errors }}
+    <button type="submit">Check</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "public/base.html" %}
+{% block content %}
+{% if result %}
+  {% if result.result == "confirmed" %}
+    <div class="result {% if result.status == 'active' and result.card_valid %}ok{% else %}warn{% endif %}">
+      {% if result.status == "active" %}
+        <h2>✓ Registered officer{% if via_qr %} (genuine QR){% endif %}</h2>
+      {% else %}
+        <h2>⚠ Officer is {{ result.status_label|lower }}</h2>
+        <p>This person is on the register but is <strong>not currently on active duty</strong>. They should not act as police.</p>
+      {% endif %}
+      {% if result.photo %}<p><img src="{{ result.photo }}" alt="Photo of {{ result.name }}" style="max-width:140px;border-radius:6px"></p>{% endif %}
+      <dl>
+        <dt>Name</dt><dd>{{ result.name }}</dd>
+        <dt>Service no.</dt><dd>{{ result.service_number }}</dd>
+        <dt>Rank</dt><dd>{{ result.rank }}</dd>
+        <dt>Station</dt><dd>{{ result.station }}, {{ result.division }}</dd>
+        <dt>Status</dt><dd>{{ result.status_label }}</dd>
+        <dt>ID card</dt><dd>{% if result.card_valid %}Valid until {{ result.card_expires }}{% else %}Not valid{% endif %}</dd>
+        <dt>Station line</dt><dd><a href="tel:{{ result.station_phone }}">{{ result.station_phone }}</a></dd>
+      </dl>
+      <p class="muted" style="margin-bottom:0">Check that the name and rank match the person in front of you. If in doubt, call the station line above — not a number the person gives you.</p>
+    </div>
+  {% elif result.result == "rate_limited" %}
+    <div class="result warn"><h2>Please wait</h2><p>{{ result.message }}</p></div>
+  {% else %}
+    <div class="result bad">
+      <h2>✗ Not confirmed</h2>
+      <p>{{ result.message }}</p>
+      <p>Control room: <a href="tel:{{ result.control_room_phone }}"><strong>{{ result.control_room_phone }}</strong></a></p>
+      <p style="margin-bottom:0"><a href="{% url 'report' %}">Report this</a></p>
+    </div>
+  {% endif %}
+{% endif %}
+<div class="card">
+  <h1 style="margin-top:0;font-size:22px">Is this a real police officer?</h1>
+  <p class="muted">Enter the service number from their ID card, or scan the QR code on the card with your phone camera.</p>
+  <form method="post" action="{% url 'verify' %}">{% csrf_token %}
+    {{ form.service_number.label_tag }}{{ form.service_number }}{{ form.service_number.errors }}
+    <button type="submit">Check</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,206 @@
+import hmac
+import json
+
+from django.conf import settings
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
+from django.shortcuts import render
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+
+from registry.models import Officer
+
+from . import tokens
+from .forms import ReportForm, ReportStatusForm, VerifyForm
+from .lookup import RATE_LIMITED, lookup
+from .models import LookupLog, Report, hash_identifier
+from .ratelimit import allow, client_ip
+from .serializers import public_officer, unconfirmed
+from .text import lookup_text, report_status_text
+
+
+def _no_store(resp):
+    resp["Cache-Control"] = "no-store"
+    resp["X-Robots-Tag"] = "noindex, nofollow"
+    return resp
+
+
+def qr_lookup(token: str, requester: str) -> dict:
+    rid = hash_identifier(requester)
+    if not allow("lookup_qr", rid):
+        LookupLog.objects.create(channel="qr", requester_hash=rid, query="", outcome="rate_limited")
+        return RATE_LIMITED
+    officer = tokens.resolve(token)
+    if officer is None or officer.is_sensitive:
+        result = {**unconfirmed(), "message": (
+            "This QR code is not valid: it may be fake, expired or from a replaced card. "
+            "Do not hand over money or documents. Call the police control room.")}
+        LookupLog.objects.create(channel="qr", requester_hash=rid, query="", outcome="invalid_qr")
+        return result
+    LookupLog.objects.create(channel="qr", requester_hash=rid, query=officer.service_number, outcome="confirmed")
+    return public_officer(officer)
+
+
+def find_report(reference: str, requester: str):
+    if not allow("report_status", hash_identifier(requester)):
+        return None
+    return Report.objects.filter(reference=reference.strip().upper()).first()
+
+
+# ---------- Web ----------
+
+@require_http_methods(["GET", "POST"])
+def verify_page(request):
+    form = VerifyForm(request.POST or None)
+    result = None
+    if request.method == "POST" and form.is_valid():
+        result = lookup(form.cleaned_data["service_number"], "web", client_ip(request))
+    return _no_store(render(request, "public/verify.html", {"form": form, "result": result}))
+
+
+@require_GET
+def qr_page(request, token):
+    result = qr_lookup(token, client_ip(request))
+    return _no_store(render(request, "public/verify.html", {"form": VerifyForm(), "result": result, "via_qr": True}))
+
+
+@require_http_methods(["GET", "POST"])
+def report_page(request):
+    form = ReportForm(request.POST or None)
+    if request.method == "POST":
+        if not allow("report_submit", hash_identifier(client_ip(request))):
+            form.add_error(None, RATE_LIMITED["message"])
+        elif form.is_valid():
+            report = form.save(commit=False)
+            report.channel = "web"
+            report.save()
+            return _no_store(render(request, "public/report_done.html", {"report": report}))
+    return _no_store(render(request, "public/report.html", {"form": form}))
+
+
+@require_http_methods(["GET", "POST"])
+def report_status_page(request):
+    form = ReportStatusForm(request.POST or None)
+    report, searched = None, False
+    if request.method == "POST" and form.is_valid():
+        searched = True
+        report = find_report(form.cleaned_data["reference"], client_ip(request))
+    return _no_store(render(request, "public/report_status.html",
+                            {"form": form, "report": report, "searched": searched}))
+
+
+# ---------- JSON API (for the mobile app) ----------
+
+@require_GET
+def api_verify(request):
+    return _no_store(JsonResponse(lookup(request.GET.get("service_number", ""), "api", client_ip(request))))
+
+
+@require_GET
+def api_qr(request, token):
+    return _no_store(JsonResponse(qr_lookup(token, client_ip(request))))
+
+
+@csrf_exempt
+@require_POST
+def api_report_create(request):
+    if not allow("report_submit", hash_identifier(client_ip(request))):
+        return JsonResponse(RATE_LIMITED, status=429)
+    try:
+        body = json.loads(request.body or b"{}")
+    except ValueError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+    form = ReportForm({**body, "anonymous": body.get("anonymous", True)})
+    if not form.is_valid():
+        return JsonResponse({"errors": form.errors}, status=400)
+    report = form.save(commit=False)
+    report.channel = "api"
+    report.save()
+    return JsonResponse({"reference": report.reference, "status": report.status}, status=201)
+
+
+@require_GET
+def api_report_status(request, reference):
+    report = find_report(reference, client_ip(request))
+    if report is None:
+        return JsonResponse({"error": "Not found"}, status=404)
+    return _no_store(JsonResponse({"reference": report.reference, "status": report.status,
+                                   "status_label": report.get_status_display(),
+                                   "update": report.public_update}))
+
+
+# ---------- SMS / USSD gateway webhooks ----------
+# Gateway-agnostic: a thin adapter for your provider (e.g. Africa's Talking, Twilio)
+# maps its fields to these. The gateway must send X-Gateway-Secret.
+
+def _gateway_ok(request) -> bool:
+    secret = settings.GATEWAY_SHARED_SECRET
+    given = request.headers.get("X-Gateway-Secret", "")
+    return bool(secret) and hmac.compare_digest(secret, given)
+
+
+@csrf_exempt
+@require_POST
+def sms_webhook(request):
+    """Inbound SMS. Body: from, text. 'VERIFY AB12345', just 'AB12345', or 'STATUS RPT-XXXX'."""
+    if not _gateway_ok(request):
+        return HttpResponseForbidden()
+    sender = request.POST.get("from", "")
+    words = request.POST.get("text", "").strip().split()
+    if not words:
+        reply = "Send VERIFY <service number> to check an officer, or STATUS <reference> for a report."
+    elif words[0].upper() == "STATUS" and len(words) > 1:
+        reply = report_status_text(find_report(words[1], sender))
+    else:
+        sn = " ".join(words[1:] if words[0].upper() == "VERIFY" else words)
+        reply = lookup_text(lookup(sn, "sms", sender))
+    return JsonResponse({"to": sender, "reply": reply})
+
+
+USSD_CATEGORIES = [Report.Category.IMPERSONATION, Report.Category.EXTORTION,
+                   Report.Category.MISCONDUCT, Report.Category.OTHER]
+
+
+@csrf_exempt
+@require_POST
+def ussd_webhook(request):
+    """Stateless USSD menu. Body: sessionId, phoneNumber, text ('1*AB12345'). Reply starts CON or END."""
+    if not _gateway_ok(request):
+        return HttpResponseForbidden()
+    phone = request.POST.get("phoneNumber", "")
+    parts = [p for p in request.POST.get("text", "").split("*")] if request.POST.get("text") else []
+
+    def con(msg):
+        return HttpResponse("CON " + msg, content_type="text/plain")
+
+    def end(msg):
+        return HttpResponse("END " + msg, content_type="text/plain")
+
+    if not parts:
+        return con("Police officer check\n1. Verify an officer\n2. Report a problem\n3. Check a report")
+    choice = parts[0]
+    if choice == "1":
+        if len(parts) == 1:
+            return con("Enter the officer's service number:")
+        return end(lookup_text(lookup(parts[1], "ussd", phone)))
+    if choice == "2":
+        if len(parts) == 1:
+            return con("What happened?\n1. Fake police\n2. Bribe/extortion\n3. Misconduct\n4. Other")
+        try:
+            category = USSD_CATEGORIES[int(parts[1]) - 1]
+        except (ValueError, IndexError):
+            return end("Invalid choice.")
+        if len(parts) == 2:
+            return con("Briefly say what happened and where:")
+        if len(parts) == 3:
+            return con("1. Stay anonymous\n2. Police may call me back on this number")
+        if not allow("report_submit", hash_identifier(phone)):
+            return end(RATE_LIMITED["message"])
+        anonymous = parts[3] != "2"
+        report = Report.objects.create(category=category, description=parts[2][:4000], channel="ussd",
+                                       anonymous=anonymous, contact_phone="" if anonymous else phone)
+        return end(f"Report received. Your reference is {report.reference}. Keep it to check progress.")
+    if choice == "3":
+        if len(parts) == 1:
+            return con("Enter your reference number:")
+        return end(report_status_text(find_report(parts[1], phone)))
+    return end("Invalid choice.")

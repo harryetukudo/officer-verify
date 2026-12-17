@@ -1,0 +1,10 @@
+{% extends "public/base.html" %}
+{% block title %}Report received{% endblock %}
+{% block content %}
+<div class="result ok">
+  <h2>Report received</h2>
+  <p>Your reference number is</p>
+  <p style="font-size:26px;font-weight:700;letter-spacing:1px">{{ report.reference }}</p>
+  <p style="margin-bottom:0">Write it down. Use it on <a href="{% url 'report_status' %}">Check a report</a>, by SMS (STATUS {{ report.reference }}) or USSD.</p>
+</div>
+{% endblock %}

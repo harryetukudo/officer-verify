@@ -1,0 +1,20 @@
+{% extends "public/base.html" %}
+{% block title %}Report a problem{% endblock %}
+{% block content %}
+<div class="card">
+  <h1 style="margin-top:0;font-size:22px">Report a problem</h1>
+  <p class="muted">You will get a reference number to check progress. You can stay anonymous.</p>
+  <form method="post">{% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+      {% if field.name == "anonymous" %}
+        <label>{{ field }} {{ field.label }}</label>
+      {% else %}
+        {{ field.label_tag }}{{ field }}
+      {% endif %}
+      {{ field.errors }}
+    {% endfor %}
+    <button type="submit">Send report</button>
+  </form>
+</div>
+{% endblock %}

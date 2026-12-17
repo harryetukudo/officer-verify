@@ -1,1 +1,64 @@
-# officer-verify
+# Officer verification platform: MVP
+
+This lets the public check whether someone claiming to be a police officer is on the official register, through web, QR scan, SMS or USSD. Police administrators maintain that register, and every sensitive change needs a second person to approve it.
+
+> **Status:** working prototype with **fictional** demo data. It must not be presented as an official service until the police authority has formally approved and adopted it (see "Before the pilot" below).
+
+## Run it locally
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+export DEBUG=1
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py seed_demo          # fictional stations, officers, two admins
+.venv/bin/python manage.py runserver
+```
+
+- Public site: http://localhost:8000. Try `DM10001` (active), `DM10003` (suspended) and `DM10004` (sensitive, so it shows "not confirmed").
+- Admin: http://localhost:8000/staff-admin/, as `clerk` / `demo-clerk-pass` or `approver` / `demo-approver-pass`.
+- QR link for a card: `manage.py issue_qr DM10001` (add `--png card.png` if `qrcode` is installed).
+- Tests: `manage.py test` (37 tests, on SQLite and on PostgreSQL).
+- PostgreSQL: set `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_HOST`.
+
+## How it is built
+
+| App | What it does |
+|---|---|
+| `registry` | Stations, officers, change requests. Officers are **read-only in the admin**: every change is a `ChangeRequest` handled by `registry/services.py`. |
+| `audit` | Append-only, SHA-256 hash-chained log. The model refuses edits and deletes; on PostgreSQL a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE`. `manage.py verify_audit_chain` checks the chain. |
+| `public` | Web pages, JSON API for the mobile app, QR tokens, SMS and USSD webhooks, reports, rate limits, lookup logs. |
+
+### How the decisions so far are built in
+- **Public fields are an allowlist.** `public/serializers.py` is the only code that turns an officer into public output. Name, service number, rank, station, division, the station's official line, status and card validity are included. The photo is included only if `PUBLIC_SHOW_PHOTO=1`, which is off until the police authority decides.
+- **No search and no list.** A lookup needs the exact service number, after normalising case, spaces and punctuation. There is no partial matching and no list endpoint.
+- **Officers on sensitive assignments.** The answer for them is byte-for-byte the same as for an unknown number ("not confirmed, call the control room"), so the response does not reveal that the officer exists. Their QR codes do not verify either, and `issue_qr` refuses to make one.
+- **QR tokens** are signed with the server key and carry the officer's public UUID (not the database id), the card serial and an expiry. A token stops working when the card expires, after `QR_TOKEN_MAX_DAYS`, or as soon as a *Reissue card* request is approved, because the approval raises the card serial.
+- **Second-person approval.** Creating an officer, reissuing a card, or changing name, rank, station, status, card expiry, photo or the sensitive flag needs a different user with the `approve_changerequest` permission. The person who proposed a change can never approve it. Each audit entry records the requester, the approver, and the values before and after.
+- **Rate limits** count per hashed IP or phone number for each channel (`RATE_LIMITS` in settings). In production, point `REDIS_URL` at Redis so all servers share the counts.
+- **Lookup logs** store only a salted hash of the IP or phone number. `purge_lookup_logs` deletes them after `LOOKUP_LOG_RETENTION_DAYS` (default 90); run it daily.
+- **Reports** get an unguessable `RPT-XXXXXXXX` reference, using letters and digits that are easy to read out over the phone. Reports are anonymous by default: when anonymous, no name or phone number is stored. Staff can set a status and a short public update, and each staff change is audited.
+- **SMS and USSD.** `/gateway/sms` accepts `VERIFY <no>`, a bare `<no>`, or `STATUS <ref>`. `/gateway/ussd` is a stateless menu in the `CON`/`END` style: verify, report, check a report. Both require the `X-Gateway-Secret` header. Each SMS provider needs a small adapter that maps its fields onto these.
+
+### API (for the mobile app)
+```
+GET  /api/v1/verify?service_number=AB12345
+GET  /api/v1/qr/<token>
+POST /api/v1/reports            {"category","description","service_number","location","anonymous","contact_phone"}
+GET  /api/v1/reports/<reference>
+```
+
+## Before the pilot (not done yet)
+**Required for credibility and law**
+- A signed agreement, such as an MoU, with the police authority, for Nigeria the Nigeria Police Force. It should cover who owns the data, who operates the system, and who may use the name and branding. Until then, keep `IS_PROTOTYPE=1` and use no official insignia.
+- NDPA 2023 compliance: a Data Protection Impact Assessment; a lawful basis for processing officer data; registration with the NDPC if the authority's thresholds apply; a data-processing agreement between the startup and the police authority; retention rules; and a privacy notice on the public pages.
+- Decisions from the police authority: whether to show photos, how officers on sensitive assignments are flagged, the control-room number, and the official station lines.
+- Hosting location, and a check on whether any data leaves Nigeria.
+
+**Security work still to do**
+- Two-factor login for every admin, for example `django-otp` with TOTP. The admin URL can be changed through `ADMIN_URL`, but that is not a substitute for 2FA.
+- A separate database role for the app with no `TRUNCATE` or `ALTER` rights on the audit table. Also anchor the audit chain head daily somewhere off the server, such as write-once storage or a signed email to the authority.
+- Redis for shared rate limits, alerts when one number is looked up from many places, and CAPTCHA on the web after repeated failures.
+- An independent penetration test before launch.
+
+**Product work**
+- The mobile app (React Native or Flutter) built on the API above; card printing with QR codes; the adapter for the chosen SMS/USSD provider; local-language text (Yoruba, Hausa, Igbo, Pidgin); bulk enrolment for the pilot division, still going through second approval.

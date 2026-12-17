@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{% block title %}Verify an officer{% endblock %} · {{ authority_name }}</title>
+<style>
+  :root { --ink:#1b2430; --muted:#5b6675; --line:#d8dde3; --ok:#14663a; --okbg:#e6f4ec; --bad:#9b1c1c; --badbg:#fdecec; --warn:#7a4b00; --warnbg:#fff4e0; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:#f6f7f9; }
+  header { background:var(--ink); color:#fff; padding:14px 20px; }
+  header a { color:#fff; text-decoration:none; font-weight:600; }
+  nav { display:flex; gap:16px; flex-wrap:wrap; font-size:14px; margin-top:4px; }
+  nav a { color:#cfd6df; font-weight:400; }
+  main { max-width:560px; margin:24px auto; padding:0 16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:20px; margin-bottom:16px; }
+  label { display:block; font-weight:600; margin:12px 0 4px; }
+  input, select, textarea { width:100%; padding:10px; font:inherit; border:1px solid var(--line); border-radius:6px; }
+  input[type=checkbox] { width:auto; }
+  button { margin-top:14px; padding:11px 18px; font:inherit; font-weight:600; color:#fff; background:var(--ink); border:0; border-radius:6px; cursor:pointer; }
+  .result { border-radius:8px; padding:18px; margin-bottom:16px; border:2px solid; }
+  .ok { background:var(--okbg); border-color:var(--ok); }
+  .bad { background:var(--badbg); border-color:var(--bad); }
+  .warn { background:var(--warnbg); border-color:var(--warn); }
+  .result h2 { margin:0 0 8px; font-size:20px; }
+  dl { display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; margin:0; }
+  dt { color:var(--muted); }
+  dd { margin:0; font-weight:600; }
+  .muted, small { color:var(--muted); }
+  .errorlist { color:var(--bad); margin:4px 0; padding-left:18px; }
+  footer { max-width:560px; margin:0 auto 32px; padding:0 16px; font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <a href="{% url 'verify' %}">{{ authority_name }} · Officer check</a>
+  <nav><a href="{% url 'verify' %}">Verify an officer</a><a href="{% url 'report' %}">Report a problem</a><a href="{% url 'report_status' %}">Check a report</a></nav>
+</header>
+<main>{% block content %}{% endblock %}</main>
+<footer>
+  No data? Dial {{ ussd_code }} or text VERIFY &lt;service number&gt; to {{ sms_number }}.
+  Emergency or doubt: call {{ control_room_phone }}.
+  {% if is_prototype %}<br><strong>Prototype with fictional data. Not an official service.</strong>{% endif %}
+</footer>
+</body>
+</html>
