@@ -2,6 +2,7 @@ from django.contrib.auth.models import Permission, User
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
 
+from accounts.testing import login_verified
 from audit.models import AuditEntry, verify_chain
 
 from . import services
@@ -108,11 +109,11 @@ class AdminTests(TestCase):
         self.clerk.save()
 
     def test_officers_cannot_be_added_or_edited_directly(self):
-        self.client.force_login(self.clerk)
+        login_verified(self.client, self.clerk)
         self.assertEqual(self.client.get("/staff-admin/registry/officer/add/").status_code, 403)
 
     def test_change_request_via_admin_then_self_approval_blocked(self):
-        self.client.force_login(self.clerk)
+        login_verified(self.client, self.clerk)
         resp = self.client.post("/staff-admin/registry/changerequest/add/", {
             "kind": "create", "changes": '{"service_number":"X1","full_name":"A","rank":"Cpl","station":"S1"}',
             "reason": "Enrol"})

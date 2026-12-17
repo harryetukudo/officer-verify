@@ -15,9 +15,9 @@ export DEBUG=1
 ```
 
 - Public site: http://localhost:8000. Try `DM10001` (active), `DM10003` (suspended) and `DM10004` (sensitive, so it shows "not confirmed").
-- Admin: http://localhost:8000/staff-admin/, as `clerk` / `demo-clerk-pass` or `approver` / `demo-approver-pass`.
+- Admin: http://localhost:8000/staff-admin/, as `clerk` / `demo-clerk-pass` or `approver` / `demo-approver-pass`. On first login you set up an authenticator app (see "Two-step login" below).
 - QR link for a card: `manage.py issue_qr DM10001` (add `--png card.png` if `qrcode` is installed).
-- Tests: `manage.py test` (37 tests, on SQLite and on PostgreSQL).
+- Tests: `manage.py test` (55 tests, on SQLite and on PostgreSQL).
 - PostgreSQL: set `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_HOST`.
 
 ## How it is built
@@ -25,6 +25,7 @@ export DEBUG=1
 | App | What it does |
 |---|---|
 | `registry` | Stations, officers, change requests. Officers are **read-only in the admin**: every change is a `ChangeRequest` handled by `registry/services.py`. |
+| `accounts` | Two-step login for staff: password, then a code from an authenticator app or a one-time backup code. |
 | `audit` | Append-only, SHA-256 hash-chained log. The model refuses edits and deletes; on PostgreSQL a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE`. `manage.py verify_audit_chain` checks the chain. |
 | `public` | Web pages, JSON API for the mobile app, QR tokens, SMS and USSD webhooks, reports, rate limits, lookup logs. |
 
@@ -38,6 +39,16 @@ export DEBUG=1
 - **Lookup logs** store only a salted hash of the IP or phone number. `purge_lookup_logs` deletes them after `LOOKUP_LOG_RETENTION_DAYS` (default 90); run it daily.
 - **Reports** get an unguessable `RPT-XXXXXXXX` reference, using letters and digits that are easy to read out over the phone. Reports are anonymous by default: when anonymous, no name or phone number is stored. Staff can set a status and a short public update, and each staff change is audited.
 - **SMS and USSD.** `/gateway/sms` accepts `VERIFY <no>`, a bare `<no>`, or `STATUS <ref>`. `/gateway/ussd` is a stateless menu in the `CON`/`END` style: verify, report, check a report. Both require the `X-Gateway-Secret` header. Each SMS provider needs a small adapter that maps its fields onto these.
+
+### Two-step login for staff
+- The admin opens only after **both** steps. A password alone gets you nowhere: the user is not logged in until the code is accepted, and an admin session without a verified code is refused.
+- **First login:** the admin sees a QR code to scan with an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis and so on) and confirms with a code. They then get **10 one-time backup codes**, shown once.
+- **Later logins:** password, then the 6-digit code, or a backup code if the phone is lost.
+- **Protections:** a code can't be reused; wrong codes trigger growing delays; password attempts are rate-limited per IP and username; the gap between password and code expires after 5 minutes; non-staff accounts get the same "wrong password" message; a `next` link can't send anyone to another site.
+- **Audited:** failed passwords, failed codes, setup, every login (with method, and backup codes left), and resets.
+- **Lost phone and no backup codes:** after confirming the person's identity in person, a system administrator runs
+  `manage.py reset_2fa <username> --reason "..." --by "<who authorised>"`. This removes their authenticator and backup codes, ends their sessions, and logs the reset. They set up a new authenticator at their next login.
+- **Known gap:** whoever logs in first with a new account's password sets up its authenticator. So give new staff a temporary password in person, and have them complete setup straight away.
 
 ### API (for the mobile app)
 ```
@@ -55,7 +66,6 @@ GET  /api/v1/reports/<reference>
 - Hosting location, and a check on whether any data leaves Nigeria.
 
 **Security work still to do**
-- Two-factor login for every admin, for example `django-otp` with TOTP. The admin URL can be changed through `ADMIN_URL`, but that is not a substitute for 2FA.
 - A separate database role for the app with no `TRUNCATE` or `ALTER` rights on the audit table. Also anchor the audit chain head daily somewhere off the server, such as write-once storage or a signed email to the authority.
 - Redis for shared rate limits, alerts when one number is looked up from many places, and CAPTCHA on the web after repeated failures.
 - An independent penetration test before launch.

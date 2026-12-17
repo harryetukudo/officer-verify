@@ -20,12 +20,16 @@ if not SECRET_KEY:
 ALLOWED_HOSTS = env("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "accounts.apps.SecureAdminConfig",  # django.contrib.admin, behind two-step login
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django_otp",
+    "django_otp.plugins.otp_totp",
+    "django_otp.plugins.otp_static",
+    "accounts.apps.AccountsConfig",
     "audit",
     "registry",
     "public",
@@ -37,6 +41,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django_otp.middleware.OTPMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -116,6 +121,11 @@ GATEWAY_SHARED_SECRET = env("GATEWAY_SHARED_SECRET", "")
 IDENTIFIER_HASH_SALT = env("IDENTIFIER_HASH_SALT", SECRET_KEY)
 LOOKUP_LOG_RETENTION_DAYS = int(env("LOOKUP_LOG_RETENTION_DAYS", "90"))
 
+# Two-step login for staff (authenticator app + one-time backup codes)
+OTP_TOTP_ISSUER = f"{AUTHORITY_NAME} register"
+TWO_FACTOR_PENDING_SECONDS = 300   # time allowed between password and code
+TWO_FACTOR_BACKUP_CODES = 10
+
 # (max requests, window in seconds) per requester (hashed IP or phone number)
 RATE_LIMITS = {
     "lookup_web": (20, 600),
@@ -125,4 +135,5 @@ RATE_LIMITS = {
     "lookup_ussd": (10, 3600),
     "report_submit": (5, 3600),
     "report_status": (20, 600),
+    "admin_login": (10, 900),
 }

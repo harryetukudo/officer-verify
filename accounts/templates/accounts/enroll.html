@@ -1,0 +1,20 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div style="max-width:460px">
+  <p>Hello <strong>{{ username }}</strong>. Every administrator must use two-step login.</p>
+  <ol>
+    <li>Install an authenticator app on your phone (for example Google Authenticator, Microsoft Authenticator or Aegis).</li>
+    <li>In the app, add an account and scan this code:
+      <div style="width:200px;height:200px;background:#fff;padding:8px">{{ qr_svg|safe }}</div>
+      <p>Can't scan? Enter this key instead:<br><code style="font-size:15px">{{ secret }}</code></p>
+    </li>
+    <li>Type the 6-digit code the app shows:</li>
+  </ol>
+  <form method="post">{% csrf_token %}
+    {{ form.code.errors }}
+    {{ form.code }}
+    <input type="submit" value="Confirm and log in">
+  </form>
+</div>
+<style>#content svg{width:100%;height:100%}</style>
+{% endblock %}

@@ -2,6 +2,7 @@ from django.conf import settings
 from django.contrib import admin
 from django.urls import path
 
+from accounts import views as account_views
 from public import views
 
 admin.site.site_header = f"{settings.AUTHORITY_NAME} · Officer register"
@@ -18,5 +19,7 @@ urlpatterns = [
     path("api/v1/reports/<str:reference>", views.api_report_status, name="api_report_status"),
     path("gateway/sms", views.sms_webhook, name="sms_webhook"),
     path("gateway/ussd", views.ussd_webhook, name="ussd_webhook"),
+    path(settings.ADMIN_URL + "login/", account_views.staff_login, name="staff_login"),
+    path(settings.ADMIN_URL + "2fa/", account_views.staff_2fa, name="staff_2fa"),
     path(settings.ADMIN_URL, admin.site.urls),
 ]

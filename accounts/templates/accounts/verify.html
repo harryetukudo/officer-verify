@@ -1,0 +1,13 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div style="max-width:420px">
+  <p>Open your authenticator app and type the 6-digit code for <strong>{{ username }}</strong>.</p>
+  <form method="post">{% csrf_token %}
+    {{ form.code.errors }}
+    {{ form.code.label_tag }} {{ form.code }}
+    <input type="submit" value="Log in">
+  </form>
+  <p class="help" style="margin-top:16px">Lost your phone? Type one of your backup codes instead. If you have none left, ask a system administrator to reset your two-step login.</p>
+  <p><a href="{% url 'staff_login' %}">Start again</a></p>
+</div>
+{% endblock %}
