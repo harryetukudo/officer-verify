@@ -91,6 +91,22 @@ def report_status_page(request):
 # ---------- JSON API (for the mobile app) ----------
 
 @require_GET
+def api_info(request):
+    """Contact details and channels the mobile app shows, cached on the phone for offline use."""
+    resp = JsonResponse({
+        "authority_name": settings.AUTHORITY_NAME,
+        "control_room_phone": settings.CONTROL_ROOM_PHONE,
+        "ussd_code": settings.USSD_CODE,
+        "sms_number": settings.SMS_NUMBER,
+        "public_base_url": settings.PUBLIC_BASE_URL,
+        "is_prototype": settings.IS_PROTOTYPE,
+        "report_categories": [{"value": v, "label": l} for v, l in Report.Category.choices],
+    })
+    resp["Cache-Control"] = "public, max-age=3600"
+    return resp
+
+
+@require_GET
 def api_verify(request):
     return _no_store(JsonResponse(lookup(request.GET.get("service_number", ""), "api", client_ip(request))))
 

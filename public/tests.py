@@ -79,6 +79,11 @@ class PublicTests(TestCase):
         self.assertEqual(resp["Cache-Control"], "no-store")
         self.assertContains(self.client.post("/", {"service_number": "AB3"}), "Not confirmed")
 
+    def test_info_endpoint(self):
+        r = self.client.get("/api/v1/info").json()
+        self.assertIn("control_room_phone", r)
+        self.assertIn({"value": "impersonation", "label": "Someone pretending to be police"}, r["report_categories"])
+
     # --- QR ---
     def test_qr_valid(self):
         t = tokens.issue(self.active)

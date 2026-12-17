@@ -17,7 +17,7 @@ export DEBUG=1
 - Public site: http://localhost:8000. Try `DM10001` (active), `DM10003` (suspended) and `DM10004` (sensitive, so it shows "not confirmed").
 - Admin: http://localhost:8000/staff-admin/, as `clerk` / `demo-clerk-pass` or `approver` / `demo-approver-pass`. On first login you set up an authenticator app (see "Two-step login" below).
 - QR link for a card: `manage.py issue_qr DM10001` (add `--png card.png` if `qrcode` is installed).
-- Tests: `manage.py test` (55 tests, on SQLite and on PostgreSQL).
+- Tests: `manage.py test` (56 tests, on SQLite and on PostgreSQL). The mobile app has its own tests (`cd mobile && flutter test`).
 - PostgreSQL: set `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_HOST`.
 
 ## How it is built
@@ -50,8 +50,12 @@ export DEBUG=1
   `manage.py reset_2fa <username> --reason "..." --by "<who authorised>"`. This removes their authenticator and backup codes, ends their sessions, and logs the reset. They set up a new authenticator at their next login.
 - **Known gap:** whoever logs in first with a new account's password sets up its authenticator. So give new staff a temporary password in person, and have them complete setup straight away.
 
+### Mobile app
+The Flutter app for Android and iOS is in [`mobile/`](mobile/README.md). It covers QR and service-number checks, reports, report tracking, and offline fallbacks to USSD, SMS and calling the control room. It accepts only QR codes that point to the official service, so a forged card linking to a fake website is flagged.
+
 ### API (for the mobile app)
 ```
+GET  /api/v1/info               contact numbers, USSD code, report categories
 GET  /api/v1/verify?service_number=AB12345
 GET  /api/v1/qr/<token>
 POST /api/v1/reports            {"category","description","service_number","location","anonymous","contact_phone"}
@@ -71,4 +75,4 @@ GET  /api/v1/reports/<reference>
 - An independent penetration test before launch.
 
 **Product work**
-- The mobile app (React Native or Flutter) built on the API above; card printing with QR codes; the adapter for the chosen SMS/USSD provider; local-language text (Yoruba, Hausa, Igbo, Pidgin); bulk enrolment for the pilot division, still going through second approval.
+- Android and iOS builds of the mobile app on a machine with the Android SDK and Xcode, and testing on real phones (see `mobile/README.md`); card printing with QR codes; the adapter for the chosen SMS/USSD provider; local-language text (Yoruba, Hausa, Igbo, Pidgin); bulk enrolment for the pilot division, still going through second approval.

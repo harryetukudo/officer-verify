@@ -13,6 +13,7 @@ urlpatterns = [
     path("v/<str:token>", views.qr_page, name="qr"),
     path("report/", views.report_page, name="report"),
     path("report/status/", views.report_status_page, name="report_status"),
+    path("api/v1/info", views.api_info, name="api_info"),
     path("api/v1/verify", views.api_verify, name="api_verify"),
     path("api/v1/qr/<str:token>", views.api_qr, name="api_qr"),
     path("api/v1/reports", views.api_report_create, name="api_report_create"),
