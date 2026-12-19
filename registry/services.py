@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from audit.models import record
 
-from .models import EDITABLE_FIELDS, SENSITIVE_FIELDS, ChangeRequest, Officer, Station
+from .models import EDITABLE_FIELDS, SENSITIVE_FIELDS, ChangeRequest, Officer, Station, normalise_service_number
 
 
 def _clean_changes(changes: dict) -> dict:
@@ -24,7 +24,7 @@ def needs_second_approval(kind: str, changes: dict) -> bool:
 
 
 @transaction.atomic
-def propose(user, kind, reason, officer=None, changes=None):
+def propose(user, kind, reason, officer=None, changes=None, batch=""):
     changes = _clean_changes(dict(changes or {}))
     if kind == ChangeRequest.Kind.CREATE:
         missing = {"service_number", "full_name", "rank", "station"} - set(changes)
@@ -36,7 +36,7 @@ def propose(user, kind, reason, officer=None, changes=None):
         raise ValidationError("A reason is required.")
 
     cr = ChangeRequest.objects.create(
-        kind=kind, officer=officer, changes=changes, reason=reason, requested_by=user
+        kind=kind, officer=officer, changes=changes, reason=reason, requested_by=user, batch=batch
     )
     record(user, "change.proposed", cr, {"kind": kind, "officer": officer and officer.service_number,
                                          "changes": changes, "reason": reason})
@@ -54,6 +54,10 @@ def approve(cr: ChangeRequest, approver, note=""):
         raise PermissionDenied("The person who proposed a change cannot approve it.")
     if not approver.has_perm("registry.approve_changerequest"):
         raise PermissionDenied("You are not an approver.")
+    if cr.kind == ChangeRequest.Kind.CREATE:
+        sn = normalise_service_number(cr.changes.get("service_number", ""))
+        if Officer.objects.filter(service_number=sn).exists():
+            raise ValidationError(f"{sn} is already in the register. Reject this request.")
     return _apply(cr, approver, note)
 
 

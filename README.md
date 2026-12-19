@@ -20,7 +20,7 @@ export DEBUG=1
 - Public site: http://localhost:8000. Try `DM10001` (active), `DM10003` (suspended) and `DM10004` (sensitive, so it shows "not confirmed").
 - Admin: http://localhost:8000/staff-admin/, as `clerk` / `demo-clerk-pass` or `approver` / `demo-approver-pass`. On first login you set up an authenticator app (see "Two-step login" below).
 - QR link for a card: `manage.py issue_qr DM10001` (add `--png card.png` if `qrcode` is installed).
-- Tests: `manage.py test` (94 tests, on SQLite and on PostgreSQL). The mobile app has its own tests (`cd mobile && flutter test`).
+- Tests: `manage.py test` (115 tests, on SQLite and on PostgreSQL). The mobile app has its own tests (`cd mobile && flutter test`).
 - PostgreSQL: set `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_HOST`.
 
 ## How it is built
@@ -38,6 +38,7 @@ export DEBUG=1
 - **Officers on sensitive assignments.** The answer for them is byte-for-byte the same as for an unknown number ("not confirmed, call the control room"), so the response does not reveal that the officer exists. Their QR codes do not verify either, and `issue_qr` refuses to make one.
 - **QR tokens** are signed with the server key and carry the officer's public UUID (not the database id), the card serial and an expiry. A token stops working when the card expires, after `QR_TOKEN_MAX_DAYS`, or as soon as a *Reissue card* request is approved, because the approval raises the card serial.
 - **Second-person approval.** Creating an officer, reissuing a card, or changing name, rank, station, status, card expiry, photo or the sensitive flag needs a different user with the `approve_changerequest` permission. The person who proposed a change can never approve it. Each audit entry records the requester, the approver, and the values before and after.
+- **Bulk enrolment.** Change requests > *Import officers from a file* takes a CSV (template provided, up to 2,000 officers). A dry run shows every row and problem first: missing fields, unknown stations, bad dates, duplicates within the file or already in the register, values that look like spreadsheet formulas, and warnings for unusual ranks or missing card dates. Any column outside the allowed list is refused, so addresses or personal phone numbers can't slip in. Nothing is saved unless the whole file is valid. Each officer becomes its own pending change request, tagged with a batch number, so a second person still approves them (they can approve a checked batch in one go). For large loads there is also `manage.py import_officers file.csv --as <user> [--submit]`.
 - **Rate limits** count per hashed IP or phone number for each channel (`RATE_LIMITS` in settings). In production, point `REDIS_URL` at Redis so all servers share the counts.
 - **Lookup logs** store only a salted hash of the IP or phone number. `purge_lookup_logs` deletes them after `LOOKUP_LOG_RETENTION_DAYS` (default 90); run it daily.
 - **Reports** get an unguessable `RPT-XXXXXXXX` reference, using letters and digits that are easy to read out over the phone. Reports are anonymous by default: when anonymous, no name or phone number is stored. Staff can set a status and a short public update, and each staff change is audited.
@@ -78,4 +79,4 @@ GET  /api/v1/reports/<reference>
 - An independent penetration test before launch.
 
 **Product work**
-- Android and iOS builds of the mobile app on a machine with the Android SDK and Xcode, and testing on real phones (see `mobile/README.md`); card printing with QR codes; an Africa's Talking account, shortcode and USSD code for the pilot, then a test on each network (MTN, Airtel, Glo, 9mobile); local-language text (Yoruba, Hausa, Igbo, Pidgin); bulk enrolment for the pilot division, still going through second approval.
+- Android and iOS builds of the mobile app on a machine with the Android SDK and Xcode, and testing on real phones (see `mobile/README.md`); card printing with QR codes; an Africa's Talking account, shortcode and USSD code for the pilot, then a test on each network (MTN, Airtel, Glo, 9mobile); local-language text (Yoruba, Hausa, Igbo, Pidgin); collecting the pilot division's nominal roll in the import format.

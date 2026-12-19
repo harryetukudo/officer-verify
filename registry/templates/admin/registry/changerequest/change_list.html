@@ -1,0 +1,7 @@
+{% extends "admin/change_list.html" %}
+{% block object-tools-items %}
+  {% if perms.registry.add_changerequest %}
+    <li><a href="{% url 'admin:registry_changerequest_import' %}">Import officers from a file</a></li>
+  {% endif %}
+  {{ block.super }}
+{% endblock %}

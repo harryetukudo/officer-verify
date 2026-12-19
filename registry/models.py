@@ -94,6 +94,8 @@ class ChangeRequest(models.Model):
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     decided_at = models.DateTimeField(null=True, blank=True)
     decision_note = models.TextField(blank=True)
+    batch = models.CharField(max_length=32, blank=True, db_index=True,
+                             help_text="Set for requests created together by a bulk import.")
 
     class Meta:
         ordering = ["-requested_at"]

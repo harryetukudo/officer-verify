@@ -1,0 +1,105 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  .imp-box { max-width: 980px; }
+  .imp-box ol li, .imp-box ul li { margin-bottom: 4px; }
+  .imp-table td, .imp-table th { vertical-align: top; }
+  .imp-err { color: var(--error-fg, #ba2121); }
+  .imp-warn { color: #8a5a00; }
+  .imp-summary { padding: 12px 16px; border-radius: 4px; margin: 16px 0; }
+  .imp-ok { background: #e6f4ea; border: 1px solid #5c9e6e; }
+  .imp-bad { background: #fdecea; border: 1px solid #ba2121; }
+  .imp-cols code { white-space: nowrap; }
+</style>
+{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a> &rsaquo;
+  <a href="{% url 'admin:app_list' app_label='registry' %}">Registry</a> &rsaquo;
+  <a href="{% url 'admin:registry_changerequest_changelist' %}">Change requests</a> &rsaquo; Import officers
+</div>
+{% endblock %}
+{% block content %}
+<div class="imp-box">
+{% if not result %}
+  <p>Add many officers at once from a spreadsheet saved as CSV. Nothing is saved until you have seen a preview and confirmed it,
+     and <strong>each officer still needs a second person's approval</strong> before they appear in public checks.</p>
+  <ol>
+    <li><a href="{% url 'admin:registry_changerequest_import_template' %}">Download the template</a> and fill in one officer per row.</li>
+    <li>In Excel or Google Sheets, save it as <strong>CSV UTF-8</strong>.</li>
+    <li>Upload it below. You will see every row and every problem first.</li>
+  </ol>
+  <table class="imp-cols">
+    <thead><tr><th>Column</th><th>Required</th><th>What to put</th></tr></thead>
+    <tbody>
+      <tr><td><code>service_number</code></td><td>Yes</td><td>As printed on the ID card. Spaces and dashes are ignored.</td></tr>
+      <tr><td><code>full_name</code></td><td>Yes</td><td>As it should appear to the public.</td></tr>
+      <tr><td><code>rank</code></td><td>Yes</td><td>e.g. Inspector, Sergeant, ASP.</td></tr>
+      <tr><td><code>station_code</code></td><td>Yes</td><td>Code of a station already in the register.</td></tr>
+      <tr><td><code>card_expires</code></td><td>No</td><td>YYYY-MM-DD or DD/MM/YYYY. Empty means the card shows as not valid.</td></tr>
+      <tr><td><code>status</code></td><td>No</td><td>active (default), suspended, dismissed, retired or deceased.</td></tr>
+      <tr><td><code>sensitive</code></td><td>No</td><td>yes for sensitive or undercover assignments: never confirmed to the public.</td></tr>
+    </tbody>
+  </table>
+  <p>Any other column is refused. Do not include home addresses, personal phone numbers, family details or biometrics.
+     Up to {{ max_rows }} officers per file.</p>
+{% endif %}
+
+{% if result %}
+  {% if result.ok %}
+    <div class="imp-summary imp-ok">
+      <strong>{{ result.rows|length }} officer{{ result.rows|length|pluralize }} ready to submit</strong> from {{ filename }}.
+      {% if warning_count %}{{ warning_count }} row{{ warning_count|pluralize }} {{ warning_count|pluralize:"has,have" }} a warning (shown below); you can still submit.{% endif %}
+      Nothing has been saved yet.
+    </div>
+    <form method="post">{% csrf_token %}
+      <input type="hidden" name="action" value="confirm">
+      <input type="hidden" name="token" value="{{ token }}">
+      <input type="submit" class="default" value="Submit {{ result.rows|length }} officer{{ result.rows|length|pluralize }} for approval">
+      <a href="{% url 'admin:registry_changerequest_import' %}" class="button" style="margin-left:8px">Cancel</a>
+    </form>
+  {% else %}
+    <div class="imp-summary imp-bad">
+      <strong>Nothing was saved.</strong> Fix the problems in your file and upload it again.
+      {% if result.rows %}{{ result.error_count }} of {{ result.rows|length }} row{{ result.rows|length|pluralize }} {{ result.error_count|pluralize:"has,have" }} a problem.{% endif %}
+      {% for e in result.file_errors %}<p class="imp-err" style="margin:6px 0 0">{{ e }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  {% if result.rows %}
+  <table class="imp-table" style="width:100%">
+    <thead><tr><th>Line</th><th>Service no.</th><th>Name</th><th>Rank</th><th>Station</th><th>Card expires</th><th>Status</th><th>Sensitive</th><th>Check</th></tr></thead>
+    <tbody>
+    {% for r in shown_rows %}
+      <tr>
+        <td>{{ r.line }}</td>
+        <td>{{ r.changes.service_number|default:r.raw.service_number }}</td>
+        <td>{{ r.raw.full_name }}</td>
+        <td>{{ r.raw.rank }}</td>
+        <td>{{ r.raw.station_code }}</td>
+        <td>{{ r.changes.card_expires|default:r.raw.card_expires }}</td>
+        <td>{{ r.changes.status|default:"active" }}</td>
+        <td>{% if r.changes.is_sensitive %}yes{% else %}no{% endif %}</td>
+        <td>
+          {% for e in r.errors %}<div class="imp-err">✗ {{ e }}</div>{% endfor %}
+          {% for w in r.warnings %}<div class="imp-warn">⚠ {{ w }}</div>{% endfor %}
+          {% if not r.errors and not r.warnings %}<span style="color:#2e7d32">✓ OK</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if result.rows|length > 500 %}<p>Showing the first 500 rows.</p>{% endif %}
+  {% endif %}
+{% endif %}
+
+{% if not result.ok %}
+  <h2 style="margin-top:24px">{% if result %}Upload the corrected file{% else %}Upload{% endif %}</h2>
+  <form method="post" enctype="multipart/form-data">{% csrf_token %}
+    {{ form.as_p }}
+    <input type="submit" class="default" value="Check file (nothing is saved)">
+  </form>
+{% endif %}
+</div>
+{% endblock %}
