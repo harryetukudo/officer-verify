@@ -38,8 +38,12 @@ class _ConfirmedCard extends StatelessWidget {
     return _Box(
       color: good ? AppColors.ok : AppColors.warn,
       background: good ? AppColors.okBg : AppColors.warnBg,
-      icon: r.isActive ? Icons.verified : Icons.warning_amber_rounded,
-      title: r.isActive ? 'Registered officer${viaQr ? ' (genuine QR)' : ''}' : 'Officer is ${r.statusLabel.toLowerCase()}',
+      icon: good ? Icons.verified : Icons.warning_amber_rounded,
+      title: good
+          ? 'Registered officer${viaQr ? ' (genuine QR)' : ''}'
+          : r.isActive
+              ? 'ID card not valid'
+              : 'Officer is ${r.statusLabel.toLowerCase()}',
       children: [
         if (!r.isActive)
           const Padding(
@@ -50,7 +54,10 @@ class _ConfirmedCard extends StatelessWidget {
         if (r.isActive && !r.cardValid)
           const Padding(
             padding: EdgeInsets.only(bottom: 8),
-            child: Text('Their ID card is not valid. Ask them to call their station, or call it yourself.'),
+            child: Text(
+                'This person is on the register, but their ID card is not valid. Do not rely on the card. '
+                'Call the station line below to check before you hand over money or documents.',
+                style: TextStyle(fontWeight: FontWeight.w600)),
           ),
         if (r.photoUrl != null)
           Padding(

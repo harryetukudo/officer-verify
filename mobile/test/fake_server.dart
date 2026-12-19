@@ -53,6 +53,7 @@ class FakeServer {
       return _json(switch (sn) {
         'DM10001' => officer('DM10001'),
         'DM10003' => officer('DM10003', status: 'suspended', cardValid: false),
+        'DM10008' => officer('DM10008', cardValid: false),
         'BUSY' => {'result': 'rate_limited', 'message': 'Too many checks. Please wait a few minutes and try again.'},
         _ => unconfirmed,
       });

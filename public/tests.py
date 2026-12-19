@@ -181,6 +181,23 @@ class PublicTests(TestCase):
             self.sms("AB1", to="32123")
         self.assertEqual(sms.CONSOLE_OUTBOX[-1]["sender"], "POLICE")
 
+    def test_expired_card_is_a_warning_not_a_tick(self):
+        self.active.card_expires = date.today() - timedelta(days=3)
+        self.active.save()
+        html = self.client.post("/", {"service_number": "AB1"}).content.decode()
+        self.assertIn("ID card not valid", html)
+        self.assertNotIn("✓ Registered officer", html)
+        self.assertIn('class="result warn"', html)
+        reply = self.sms("AB1")
+        self.assertTrue(reply.startswith("WARNING: ID card NOT valid"), reply)
+        self.assertNotIn("CONFIRMED", reply)
+        self.assertLessEqual(len(reply), 160)
+
+    def test_valid_card_keeps_the_tick(self):
+        html = self.client.post("/", {"service_number": "AB1"}).content.decode()
+        self.assertIn("✓ Registered officer", html)
+        self.assertIn('class="result ok"', html)
+
     def test_sms_long_name_still_fits_one_message(self):
         self.active.full_name = "Oluwaseun Chukwuemeka Adebayo-Okonkwo Ibrahim"
         self.active.rank = "Assistant Superintendent of Police"

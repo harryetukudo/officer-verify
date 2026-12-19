@@ -3,8 +3,11 @@
 {% if result %}
   {% if result.result == "confirmed" %}
     <div class="result {% if result.status == 'active' and result.card_valid %}ok{% else %}warn{% endif %}">
-      {% if result.status == "active" %}
+      {% if result.status == "active" and result.card_valid %}
         <h2>✓ Registered officer{% if via_qr %} (genuine QR){% endif %}</h2>
+      {% elif result.status == "active" %}
+        <h2>⚠ ID card not valid</h2>
+        <p>This person is on the register, but <strong>their ID card {% if result.card_expires %}expired on {{ result.card_expires }}{% else %}is not valid{% endif %}</strong>. Do not rely on the card. Call the station line below to check before you hand over money or documents.</p>
       {% else %}
         <h2>⚠ Officer is {{ result.status_label|lower }}</h2>
         <p>This person is on the register but is <strong>not currently on active duty</strong>. They should not act as police.</p>
@@ -16,7 +19,7 @@
         <dt>Rank</dt><dd>{{ result.rank }}</dd>
         <dt>Station</dt><dd>{{ result.station }}, {{ result.division }}</dd>
         <dt>Status</dt><dd>{{ result.status_label }}</dd>
-        <dt>ID card</dt><dd>{% if result.card_valid %}Valid until {{ result.card_expires }}{% else %}Not valid{% endif %}</dd>
+        <dt>ID card</dt><dd>{% if result.card_valid %}Valid until {{ result.card_expires }}{% elif result.status == "active" and result.card_expires %}<strong>Expired {{ result.card_expires }}</strong>{% else %}<strong>Not valid</strong>{% endif %}</dd>
         <dt>Station line</dt><dd><a href="tel:{{ result.station_phone }}">{{ result.station_phone }}</a></dd>
       </dl>
       <p class="muted" style="margin-bottom:0">Check that the name and rank match the person in front of you. If in doubt, call the station line above — not a number the person gives you.</p>

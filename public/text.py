@@ -28,15 +28,26 @@ def lookup_text(result: dict, sms: bool = False) -> str:
             return full
         return f"NOT CONFIRMED. Do not pay. Call {result['control_room_phone']}."
     active = result["status"] == "active"
-    head = "CONFIRMED" if active else f"WARNING: officer is {result['status_label'].upper()}"
-    card = f"Card valid to {result['card_expires']}" if result["card_valid"] else "Card NOT valid"
+    if not active:
+        head = f"WARNING: officer is {result['status_label'].upper()}"
+    elif result["card_valid"]:
+        head = "CONFIRMED"
+    else:
+        head = "WARNING: ID card NOT valid"
+    if result["card_valid"]:
+        card = f"Card valid to {result['card_expires']}"
+    else:
+        card = "Card NOT valid" if not active else "Do not rely on the card: call the station"
     full = (f"{head}: {result['rank']} {result['name']}, {result['service_number']}, "
             f"{result['station']}. {card}. Station line {result['station_phone']}.")
     if not sms or fits_one_sms(full):
         return full
     # Shorten step by step. The verdict, service number and station phone always stay.
-    head = "CONFIRMED" if active else result["status_label"].upper()
-    card = "Card OK" if result["card_valid"] else "Card NOT valid"
+    if not active:
+        head = result["status_label"].upper()
+    else:
+        head = "CONFIRMED" if result["card_valid"] else "WARNING: CARD NOT VALID"
+    card = "Card OK" if result["card_valid"] else ("Card NOT valid" if not active else "Call stn to check")
     name, station = result["name"], result["station"]
     for name in (name, _initials(name), name.split()[-1] if name.split() else name):
         text = (f"{head}: {result['rank']} {name}, {result['service_number']}, {station}. "

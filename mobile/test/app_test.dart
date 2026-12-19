@@ -81,6 +81,16 @@ void main() {
     expect(find.text('Report this'), findsOneWidget);
   });
 
+  testWidgets('active officer with an invalid card is a warning, not a tick', (tester) async {
+    final h = Harness();
+    await h.pump(tester);
+    await check(tester, 'DM10008');
+    expect(find.text('ID card not valid'), findsOneWidget);
+    expect(find.text('Registered officer'), findsNothing);
+    expect(find.textContaining('Do not rely on the card'), findsOneWidget);
+    expect(find.byIcon(Icons.verified), findsNothing);
+  });
+
   testWidgets('unconfirmed: warning, control room, and Report this opens a prefilled report', (tester) async {
     final h = Harness();
     await h.pump(tester);
