@@ -60,6 +60,31 @@ git pull
 docker compose up -d --build     # migrate runs before the new web starts
 ```
 
+## SMS and USSD (Africa's Talking)
+1. **Get the numbers.** Through Africa's Talking (or an aggregator), get a two-way SMS shortcode and a USSD code. In Nigeria these are approved by the NCC and the networks, which can take weeks, so start early. Put the public numbers in `SMS_NUMBER` and `USSD_CODE`; the website and the app show them.
+2. **Fill in `.env`:**
+   ```
+   SMS_PROVIDER=africastalking
+   AT_USERNAME=<your app's username>      # "sandbox" to try their simulator first
+   AT_API_KEY=<API key from the AT dashboard>
+   SMS_SENDER_ID=<the shortcode>          # optional: empty replies from the number the person texted
+   AT_PREMIUM=0                           # 1 only for a premium/on-demand shortcode (replies use linkId)
+   GATEWAY_SHARED_SECRET=<long random string>
+   ```
+3. **Set the callback URLs** in the Africa's Talking dashboard. They cannot send custom headers, so the secret goes in the URL:
+   - SMS inbox (incoming messages): `https://<DOMAIN>/gateway/sms?key=<GATEWAY_SHARED_SECRET>`
+   - SMS delivery reports: `https://<DOMAIN>/gateway/sms/delivery?key=<GATEWAY_SHARED_SECRET>`
+   - USSD service callback: `https://<DOMAIN>/gateway/ussd?key=<GATEWAY_SHARED_SECRET>`
+
+   The query string never reaches a log: gunicorn's access log leaves it out and Caddy keeps none. Treat the dashboard login as a secret too, and rotate the key if it leaks.
+4. **Test in the sandbox** with `AT_USERNAME=sandbox` and the sandbox API key: text `VERIFY <service number>` and dial the USSD code from their simulator. The deploy check warns (`ops.W007`) while the sandbox is on. Then switch to the live username and key.
+5. **Watch it:** replies that fail are logged as `WARNING public.sms` and retried every minute by the scheduler for `SMS_RETRY_MINUTES` (default 15). A wrong API key or a rejected number is not retried. The admin has no view of the SMS records by design; to see failures, query `public_outboundsms` for `status='failed'` and `last_error`.
+
+**Formats.** The request and response formats come from Africa's Talking's official SDKs: the `apiKey` header, the `username`, `to`, `message`, `from`, `bulkSMSMode` and `linkId` fields, and status code 101 for success. Their documentation site couldn't be reached when this was written, so check three things in the sandbox before launch:
+- the delivery report fields: the code reads `id` and `status` (`Success`, `Failed`, `Rejected`);
+- the other per-recipient status codes: 100–102 are treated as accepted, 5xx are retried, and anything else counts as a final failure;
+- the USSD screen length limit, assumed to be 182 characters.
+
 ## Backups
 - `deploy/backup.sh` writes `backups/verify-<UTC time>.dump`. Run it daily from the host's cron:
   ```
@@ -76,6 +101,7 @@ docker compose up -d --build     # migrate runs before the new web starts
 ## Privacy built into the logs
 - gunicorn logs only the path and status: no query string (so no service number someone looked up) and no IP address.
 - Caddy keeps no access log.
+- SMS replies: the phone number and text are erased once sent or given up on; the hashed number and delivery status are deleted with the lookup logs.
 - Lookup logs in the database store only salted hashes of IP addresses and phone numbers, and are deleted after `LOOKUP_LOG_RETENTION_DAYS` (default 90).
 
 ## Secrets

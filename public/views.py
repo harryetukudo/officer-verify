@@ -2,6 +2,7 @@ import hmac
 import json
 
 from django.conf import settings
+from django.core.cache import cache
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
@@ -15,7 +16,8 @@ from .lookup import RATE_LIMITED, lookup
 from .models import LookupLog, Report, hash_identifier
 from .ratelimit import allow, client_ip
 from .serializers import public_officer, unconfirmed
-from .text import lookup_text, report_status_text
+from .sms import queue_reply, record_delivery
+from .text import fit_sms, fit_ussd, lookup_text, report_status_text
 
 
 def _no_store(resp):
@@ -145,31 +147,62 @@ def api_report_status(request, reference):
 
 
 # ---------- SMS / USSD gateway webhooks ----------
-# Gateway-agnostic: a thin adapter for your provider (e.g. Africa's Talking, Twilio)
-# maps its fields to these. The gateway must send X-Gateway-Secret.
+# Field names follow Africa's Talking; other providers can be mapped onto them.
+# The gateway proves itself with the shared secret, as the X-Gateway-Secret header or as
+# ?key=... in the callback URL (for providers that cannot set headers; gunicorn's access
+# log leaves out query strings and Caddy keeps no access log).
 
 def _gateway_ok(request) -> bool:
     secret = settings.GATEWAY_SHARED_SECRET
-    given = request.headers.get("X-Gateway-Secret", "")
-    return bool(secret) and hmac.compare_digest(secret, given)
+    given = request.headers.get("X-Gateway-Secret") or request.GET.get("key", "")
+    return bool(secret) and hmac.compare_digest(secret.encode(), given.encode())
+
+
+def sms_reply_text(sender: str, text: str) -> str:
+    words = text.strip().split()
+    if not words:
+        return "Send VERIFY <service number> to check an officer, or STATUS <reference> for a report."
+    if words[0].upper() == "STATUS" and len(words) > 1:
+        return fit_sms(report_status_text(find_report(words[1], sender)))
+    sn = " ".join(words[1:] if words[0].upper() == "VERIFY" else words)
+    return lookup_text(lookup(sn, "sms", sender), sms=True)
 
 
 @csrf_exempt
 @require_POST
 def sms_webhook(request):
-    """Inbound SMS. Body: from, text. 'VERIFY AB12345', just 'AB12345', or 'STATUS RPT-XXXX'."""
+    """Incoming SMS: from, text, to, id, linkId. 'VERIFY AB12345', 'AB12345' or 'STATUS RPT-XXXX'.
+
+    The reply is sent through SMS_PROVIDER (see public/sms.py), not returned to the gateway.
+    """
     if not _gateway_ok(request):
         return HttpResponseForbidden()
-    sender = request.POST.get("from", "")
-    words = request.POST.get("text", "").strip().split()
-    if not words:
-        reply = "Send VERIFY <service number> to check an officer, or STATUS <reference> for a report."
-    elif words[0].upper() == "STATUS" and len(words) > 1:
-        reply = report_status_text(find_report(words[1], sender))
-    else:
-        sn = " ".join(words[1:] if words[0].upper() == "VERIFY" else words)
-        reply = lookup_text(lookup(sn, "sms", sender))
-    return JsonResponse({"to": sender, "reply": reply})
+    sender = request.POST.get("from", "").strip()
+    if not sender:
+        return HttpResponse(status=400)
+    message_id = request.POST.get("id", "").strip()
+    # Gateways retry callbacks they think failed: answer each message only once.
+    if message_id and not cache.add(f"sms-in:{hash_identifier(message_id)}", 1, 2 * 24 * 3600):
+        return JsonResponse({"status": "duplicate"})
+    try:
+        reply = sms_reply_text(sender, request.POST.get("text", ""))
+        msg = queue_reply(sender, reply, sender=request.POST.get("to", ""),
+                          link_id=request.POST.get("linkId", ""))
+    except Exception:
+        if message_id:  # let the gateway's retry through
+            cache.delete(f"sms-in:{hash_identifier(message_id)}")
+        raise
+    return JsonResponse({"status": msg.status})
+
+
+@csrf_exempt
+@require_POST
+def sms_delivery_webhook(request):
+    """Delivery report for a reply: id (the provider's message id) and status (Success, Failed, ...)."""
+    if not _gateway_ok(request):
+        return HttpResponseForbidden()
+    record_delivery(request.POST.get("id", "").strip(), request.POST.get("status", ""))
+    return HttpResponse("OK", content_type="text/plain")
 
 
 USSD_CATEGORIES = [Report.Category.IMPERSONATION, Report.Category.EXTORTION,
@@ -186,10 +219,10 @@ def ussd_webhook(request):
     parts = [p for p in request.POST.get("text", "").split("*")] if request.POST.get("text") else []
 
     def con(msg):
-        return HttpResponse("CON " + msg, content_type="text/plain")
+        return HttpResponse("CON " + fit_ussd(msg), content_type="text/plain")
 
     def end(msg):
-        return HttpResponse("END " + msg, content_type="text/plain")
+        return HttpResponse("END " + fit_ussd(msg), content_type="text/plain")
 
     if not parts:
         return con("Police officer check\n1. Verify an officer\n2. Report a problem\n3. Check a report")

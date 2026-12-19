@@ -20,7 +20,7 @@ export DEBUG=1
 - Public site: http://localhost:8000. Try `DM10001` (active), `DM10003` (suspended) and `DM10004` (sensitive, so it shows "not confirmed").
 - Admin: http://localhost:8000/staff-admin/, as `clerk` / `demo-clerk-pass` or `approver` / `demo-approver-pass`. On first login you set up an authenticator app (see "Two-step login" below).
 - QR link for a card: `manage.py issue_qr DM10001` (add `--png card.png` if `qrcode` is installed).
-- Tests: `manage.py test` (71 tests, on SQLite and on PostgreSQL). The mobile app has its own tests (`cd mobile && flutter test`).
+- Tests: `manage.py test` (94 tests, on SQLite and on PostgreSQL). The mobile app has its own tests (`cd mobile && flutter test`).
 - PostgreSQL: set `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_HOST`.
 
 ## How it is built
@@ -41,7 +41,7 @@ export DEBUG=1
 - **Rate limits** count per hashed IP or phone number for each channel (`RATE_LIMITS` in settings). In production, point `REDIS_URL` at Redis so all servers share the counts.
 - **Lookup logs** store only a salted hash of the IP or phone number. `purge_lookup_logs` deletes them after `LOOKUP_LOG_RETENTION_DAYS` (default 90); run it daily.
 - **Reports** get an unguessable `RPT-XXXXXXXX` reference, using letters and digits that are easy to read out over the phone. Reports are anonymous by default: when anonymous, no name or phone number is stored. Staff can set a status and a short public update, and each staff change is audited.
-- **SMS and USSD.** `/gateway/sms` accepts `VERIFY <no>`, a bare `<no>`, or `STATUS <ref>`. `/gateway/ussd` is a stateless menu in the `CON`/`END` style: verify, report, check a report. Both require the `X-Gateway-Secret` header. Each SMS provider needs a small adapter that maps its fields onto these.
+- **SMS and USSD** work with Africa's Talking (setup in [`deploy/README.md`](deploy/README.md#sms-and-ussd-africas-talking)). `/gateway/sms` accepts `VERIFY <no>`, a bare `<no>`, or `STATUS <ref>`, and sends the reply through `SMS_PROVIDER`. `/gateway/ussd` is a stateless menu in the `CON`/`END` style: verify, report, check a report. Replies fit one SMS (160 characters, or 70 with Yoruba/Igbo accents), shortening long names and stations but always keeping the verdict, service number and station line. USSD screens are kept under 182 characters. Failed sends are retried by the scheduler for 15 minutes. Once a reply is sent or given up on, its phone number and text are erased; only a salted hash, the provider's message id and the delivery status are kept, and those are deleted with the lookup logs. A gateway that retries a callback gets only one reply. Both endpoints need the gateway secret, as the `X-Gateway-Secret` header or `?key=` in the callback URL. Another provider needs a class in `public/sms.py` with a `send()` method.
 
 ### Two-step login for staff
 - The admin opens only after **both** steps. A password alone gets you nowhere: the user is not logged in until the code is accepted, and an admin session without a verified code is refused.
@@ -78,4 +78,4 @@ GET  /api/v1/reports/<reference>
 - An independent penetration test before launch.
 
 **Product work**
-- Android and iOS builds of the mobile app on a machine with the Android SDK and Xcode, and testing on real phones (see `mobile/README.md`); card printing with QR codes; the adapter for the chosen SMS/USSD provider; local-language text (Yoruba, Hausa, Igbo, Pidgin); bulk enrolment for the pilot division, still going through second approval.
+- Android and iOS builds of the mobile app on a machine with the Android SDK and Xcode, and testing on real phones (see `mobile/README.md`); card printing with QR codes; an Africa's Talking account, shortcode and USSD code for the pilot, then a test on each network (MTN, Airtel, Glo, 9mobile); local-language text (Yoruba, Hausa, Igbo, Pidgin); bulk enrolment for the pilot division, still going through second approval.

@@ -5,8 +5,8 @@ from django.test import TestCase, override_settings
 
 from registry.models import Officer, Station
 
-from . import tokens
-from .models import LookupLog, Report
+from . import sms, tokens
+from .models import LookupLog, OutboundSms, Report
 
 GW = {"HTTP_X_GATEWAY_SECRET": "gw-secret"}
 PRIVATE_MARKERS = ["secret note", "is_sensitive", "private_notes", "public_id", "card_serial"]
@@ -142,19 +142,79 @@ class PublicTests(TestCase):
         with self.settings(GATEWAY_SHARED_SECRET=""):
             self.assertEqual(self.client.post("/gateway/sms", {"from": "1", "text": "AB1"}, **GW).status_code, 403)
 
+    def sms(self, text, **extra):
+        sms.CONSOLE_OUTBOX.clear()
+        r = self.client.post("/gateway/sms", {"from": "+234800", "text": text, **extra}, **GW)
+        self.assertEqual(r.status_code, 200)
+        return sms.CONSOLE_OUTBOX[-1]["body"] if sms.CONSOLE_OUTBOX else None
+
     def test_sms_verify(self):
-        reply = self.client.post("/gateway/sms", {"from": "+234800", "text": "verify ab1"}, **GW).json()["reply"]
-        self.assertTrue(reply.startswith("CONFIRMED: Inspector Ada Example"))
-        reply = self.client.post("/gateway/sms", {"from": "+234800", "text": "AB2"}, **GW).json()["reply"]
-        self.assertIn("SUSPENDED", reply)
-        reply = self.client.post("/gateway/sms", {"from": "+234800", "text": "AB3"}, **GW).json()["reply"]
-        self.assertTrue(reply.startswith("NOT CONFIRMED"))
+        self.assertTrue(self.sms("verify ab1").startswith("CONFIRMED: Inspector Ada Example"))
+        self.assertIn("SUSPENDED", self.sms("AB2"))
+        self.assertTrue(self.sms("AB3").startswith("NOT CONFIRMED"))
+        self.assertEqual(sms.CONSOLE_OUTBOX[-1]["to"], "+234800")
+
+    def test_sms_reply_forgets_number_and_text_once_sent(self):
+        self.sms("AB1")
+        msg = OutboundSms.objects.get()
+        self.assertEqual(msg.status, "sent")
+        self.assertEqual((msg.to, msg.body), ("", ""))
+        self.assertTrue(msg.provider_message_id)
+        self.assertEqual(len(msg.to_hash), 64)
+
+    def test_sms_secret_in_query_string(self):
+        r = self.client.post("/gateway/sms?key=gw-secret", {"from": "+234800", "text": "AB1"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.client.post("/gateway/sms?key=wrong", {"from": "+2", "text": "AB1"}).status_code, 403)
+
+    def test_sms_retried_callback_is_answered_once(self):
+        self.assertIsNotNone(self.sms("AB1", id="ATXid_1"))
+        self.assertIsNone(self.sms("AB1", id="ATXid_1"))
+        self.assertIsNotNone(self.sms("AB1", id="ATXid_2"))
+        self.assertEqual(OutboundSms.objects.count(), 2)
+
+    def test_sms_reply_goes_from_the_number_texted_with_link_id(self):
+        self.sms("AB1", to="32123", linkId="link-9")
+        self.assertEqual(sms.CONSOLE_OUTBOX[-1]["sender"], "32123")
+        self.assertEqual(sms.CONSOLE_OUTBOX[-1]["link_id"], "link-9")
+        with self.settings(SMS_SENDER_ID="POLICE"):
+            self.sms("AB1", to="32123")
+        self.assertEqual(sms.CONSOLE_OUTBOX[-1]["sender"], "POLICE")
+
+    def test_sms_long_name_still_fits_one_message(self):
+        self.active.full_name = "Oluwaseun Chukwuemeka Adebayo-Okonkwo Ibrahim"
+        self.active.rank = "Assistant Superintendent of Police"
+        self.active.save()
+        self.active.station.name = "Ikeja Divisional Headquarters Area Command"
+        self.active.station.save()
+        reply = self.sms("AB1")
+        self.assertLessEqual(len(reply), 160)
+        self.assertTrue(reply.startswith("CONFIRMED"))
+        self.assertIn("AB1", reply)
+        self.assertIn("0700-111", reply)
+
+    def test_sms_delivery_report(self):
+        self.sms("AB1")
+        msg = OutboundSms.objects.get()
+        r = self.client.post("/gateway/sms/delivery?key=gw-secret", {"id": msg.provider_message_id,
+                                                                     "status": "Success"})
+        self.assertEqual(r.status_code, 200)
+        msg.refresh_from_db()
+        self.assertEqual(msg.status, "delivered")
+        self.assertEqual(self.client.post("/gateway/sms/delivery", {"id": "x", "status": "Success"}).status_code,
+                         403)
 
     def test_ussd_verify(self):
         menu = self.client.post("/gateway/ussd", {"phoneNumber": "+234800", "text": ""}, **GW).content.decode()
         self.assertTrue(menu.startswith("CON "))
         out = self.client.post("/gateway/ussd", {"phoneNumber": "+234800", "text": "1*AB1"}, **GW).content.decode()
         self.assertTrue(out.startswith("END CONFIRMED"))
+
+    def test_ussd_screens_are_short_enough(self):
+        self.active.full_name = "Oluwaseun Chukwuemeka Adebayo-Okonkwo Ibrahim Abdullahi Nwachukwu"
+        self.active.save()
+        out = self.client.post("/gateway/ussd", {"phoneNumber": "+234800", "text": "1*AB1"}, **GW).content.decode()
+        self.assertLessEqual(len(out) - len("END "), 182)
 
     def test_ussd_report_then_status(self):
         post = lambda text: self.client.post("/gateway/ussd", {"phoneNumber": "+234800", "text": text},

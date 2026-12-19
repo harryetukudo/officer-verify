@@ -152,6 +152,21 @@ PUBLIC_SHOW_PHOTO = env_bool("PUBLIC_SHOW_PHOTO", False)
 
 QR_TOKEN_MAX_DAYS = int(env("QR_TOKEN_MAX_DAYS", "730"))
 GATEWAY_SHARED_SECRET = env("GATEWAY_SHARED_SECRET", "")
+
+# ---- Outgoing SMS (replies to texts) ----
+# "console" logs replies instead of sending them (development and tests).
+# "africastalking" sends them through Africa's Talking (AT_USERNAME "sandbox" uses their sandbox).
+SMS_PROVIDER = env("SMS_PROVIDER", "console")
+AT_USERNAME = env("AT_USERNAME", "")
+AT_API_KEY = env("AT_API_KEY", "")
+# Shortcode or approved sender ID replies come from. Empty: reply from the number the person texted.
+SMS_SENDER_ID = env("SMS_SENDER_ID", "")
+# 1 if the shortcode is a premium/on-demand service: replies then go out with the incoming linkId.
+AT_PREMIUM = env_bool("AT_PREMIUM", False)
+SMS_SEND_TIMEOUT = float(env("SMS_SEND_TIMEOUT", "8"))
+# Replies that fail are retried by the scheduler for this long, then given up.
+SMS_RETRY_MINUTES = int(env("SMS_RETRY_MINUTES", "15"))
+SMS_MAX_ATTEMPTS = int(env("SMS_MAX_ATTEMPTS", "5"))
 IDENTIFIER_HASH_SALT = env("IDENTIFIER_HASH_SALT", SECRET_KEY)
 LOOKUP_LOG_RETENTION_DAYS = int(env("LOOKUP_LOG_RETENTION_DAYS", "90"))
 

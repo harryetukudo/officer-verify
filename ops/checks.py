@@ -35,4 +35,18 @@ def production_settings(app_configs, **kwargs):
         problems.append(Warning(
             "AUDIT_ANCHOR_WEBHOOK is not set: no copy of the audit chain's latest hash is kept off this server.",
             id="ops.W005"))
+    if settings.SMS_PROVIDER == "console":
+        problems.append(Warning(
+            "SMS_PROVIDER is 'console': replies to text messages are logged, not sent.",
+            hint="Set SMS_PROVIDER=africastalking with AT_USERNAME and AT_API_KEY.", id="ops.W006"))
+    elif settings.SMS_PROVIDER == "africastalking":
+        if not (settings.AT_USERNAME and settings.AT_API_KEY):
+            problems.append(Error("SMS_PROVIDER is africastalking but AT_USERNAME or AT_API_KEY is empty.",
+                                  id="ops.E003"))
+        elif settings.AT_USERNAME == "sandbox":
+            problems.append(Warning("AT_USERNAME is 'sandbox': replies go to Africa's Talking's simulator, "
+                                    "not to real phones.", id="ops.W007"))
+    else:
+        problems.append(Error(f"Unknown SMS_PROVIDER {settings.SMS_PROVIDER!r}.",
+                              hint="Use africastalking or console.", id="ops.E004"))
     return problems

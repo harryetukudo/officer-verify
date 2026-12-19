@@ -37,9 +37,26 @@ class DeployCheckTests(TestCase):
         self.assertIn("ops.E001", self.ids())
 
     @override_settings(DEBUG=False, CACHES=REDIS, DATABASES=PG, IDENTIFIER_HASH_SALT="salt", ADMIN_URL="x-9/",
-                       GATEWAY_SHARED_SECRET="s", DB_APP_ROLE="verify_app", AUDIT_ANCHOR_WEBHOOK="https://a")
+                       GATEWAY_SHARED_SECRET="s", DB_APP_ROLE="verify_app", AUDIT_ANCHOR_WEBHOOK="https://a",
+                       SMS_PROVIDER="africastalking", AT_USERNAME="police", AT_API_KEY="k")
     def test_complete_production_settings_pass(self):
         self.assertEqual(self.ids(), set())
+
+    @override_settings(DEBUG=False, SMS_PROVIDER="console")
+    def test_console_sms_is_flagged(self):
+        self.assertIn("ops.W006", self.ids())
+
+    @override_settings(DEBUG=False, SMS_PROVIDER="africastalking", AT_USERNAME="", AT_API_KEY="")
+    def test_africastalking_without_key_is_an_error(self):
+        self.assertIn("ops.E003", self.ids())
+
+    @override_settings(DEBUG=False, SMS_PROVIDER="africastalking", AT_USERNAME="sandbox", AT_API_KEY="k")
+    def test_sandbox_is_flagged(self):
+        self.assertIn("ops.W007", self.ids())
+
+    @override_settings(DEBUG=False, SMS_PROVIDER="twillio")
+    def test_unknown_provider_is_an_error(self):
+        self.assertIn("ops.E004", self.ids())
 
     @override_settings(DEBUG=True, CACHES=LOCMEM)
     def test_debug_is_not_checked(self):
@@ -91,7 +108,7 @@ class SchedulerTests(TestCase):
         with mock.patch("ops.management.commands.run_scheduler.call_command") as cc:
             call_command("run_scheduler", once=True)
         self.assertEqual([c.args[0] for c in cc.call_args_list],
-                         ["purge_lookup_logs", "clearsessions", "anchor_audit_chain"])
+                         ["send_pending_sms", "purge_lookup_logs", "clearsessions", "anchor_audit_chain"])
 
     def test_one_failing_job_does_not_stop_the_others_but_fails_the_run(self):
         def fake(name, *a, **k):
@@ -100,7 +117,7 @@ class SchedulerTests(TestCase):
         with mock.patch("ops.management.commands.run_scheduler.call_command", side_effect=fake) as cc, \
                 self.assertRaises(SystemExit), self.assertLogs("ops.scheduler", "ERROR"):
             call_command("run_scheduler", once=True)
-        self.assertEqual(cc.call_count, 3)
+        self.assertEqual(cc.call_count, 4)
 
 
 class ClientIpTests(TestCase):

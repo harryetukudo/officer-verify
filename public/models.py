@@ -65,3 +65,38 @@ class Report(models.Model):
         if self.anonymous:
             self.contact_name = self.contact_phone = ""
         super().save(*args, **kwargs)
+
+
+class OutboundSms(models.Model):
+    """One SMS reply. The phone number and text are blanked once it is sent or given up on;
+    only the hashed number, the provider's message id and the delivery status stay
+    (purged with the lookup logs)."""
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        SENT = "sent", "Sent to provider"
+        FAILED = "failed", "Failed"
+        DELIVERED = "delivered", "Delivered"
+        UNDELIVERED = "undelivered", "Not delivered"
+
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    to = models.CharField(max_length=32, blank=True)
+    to_hash = models.CharField(max_length=64, db_index=True)
+    sender = models.CharField(max_length=32, blank=True)
+    body = models.TextField(blank=True)
+    link_id = models.CharField(max_length=128, blank=True)
+    provider = models.CharField(max_length=32)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.QUEUED, db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(default=timezone.now)
+    provider_message_id = models.CharField(max_length=128, blank=True, db_index=True)
+    cost = models.CharField(max_length=32, blank=True)
+    last_error = models.CharField(max_length=200, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "outgoing SMS"
+        verbose_name_plural = "outgoing SMS"
+
+    def __str__(self):
+        return f"SMS {self.pk} ({self.status})"

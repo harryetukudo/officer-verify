@@ -1,4 +1,6 @@
-"""Runs the daily maintenance jobs. Started as its own container (see docker-compose.yml)."""
+"""Runs maintenance jobs: SMS retries every minute, the rest daily.
+
+Started as its own container (see docker-compose.yml)."""
 import logging
 import signal
 import time
@@ -17,17 +19,27 @@ DAILY_JOBS = [
 ]
 
 
-def run_daily_jobs() -> bool:
+MINUTE_JOBS = [
+    ("send_pending_sms", [], {}),
+]
+
+
+def run_jobs(jobs) -> bool:
     all_ok = True
-    for name, args, kwargs in DAILY_JOBS:
+    for name, args, kwargs in jobs:
         started = time.monotonic()
         try:
             call_command(name, *args, **kwargs)
-            log.info("job %s ok (%.1fs)", name, time.monotonic() - started)
+            if jobs is DAILY_JOBS:
+                log.info("job %s ok (%.1fs)", name, time.monotonic() - started)
         except Exception:  # noqa: BLE001  (one failing job must not stop the others)
             all_ok = False
             log.exception("job %s FAILED", name)
     return all_ok
+
+
+def run_daily_jobs() -> bool:
+    return run_jobs(DAILY_JOBS)
 
 
 class Command(BaseCommand):
@@ -38,17 +50,21 @@ class Command(BaseCommand):
 
     def handle(self, *args, once=False, **opts):
         if once:
-            if not run_daily_jobs():
+            if not (run_jobs(MINUTE_JOBS) & run_daily_jobs()):
                 raise SystemExit(1)
             return
         stop = {"now": False}
         signal.signal(signal.SIGTERM, lambda *_: stop.update(now=True))
         last_run = None
+        last_minute = 0.0
         log.info("scheduler started; daily jobs at %02d:00 %s", settings.SCHEDULER_HOUR, settings.TIME_ZONE)
         while not stop["now"]:
             now = timezone.localtime()
             if now.hour == settings.SCHEDULER_HOUR and last_run != now.date():
                 last_run = now.date()
                 run_daily_jobs()
-            time.sleep(30)
+            if time.monotonic() - last_minute >= 60:
+                last_minute = time.monotonic()
+                run_jobs(MINUTE_JOBS)
+            time.sleep(5)
         log.info("scheduler stopped")

@@ -21,6 +21,7 @@ urlpatterns = [
     path("api/v1/reports", views.api_report_create, name="api_report_create"),
     path("api/v1/reports/<str:reference>", views.api_report_status, name="api_report_status"),
     path("gateway/sms", views.sms_webhook, name="sms_webhook"),
+    path("gateway/sms/delivery", views.sms_delivery_webhook, name="sms_delivery_webhook"),
     path("gateway/ussd", views.ussd_webhook, name="ussd_webhook"),
     path(settings.ADMIN_URL + "login/", account_views.staff_login, name="staff_login"),
     path(settings.ADMIN_URL + "2fa/", account_views.staff_2fa, name="staff_2fa"),
