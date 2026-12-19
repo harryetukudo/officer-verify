@@ -1,0 +1,142 @@
+# Production stack: Caddy (HTTPS) -> web (gunicorn) -> PostgreSQL + Redis, plus a scheduler.
+# Configure with a .env file next to this one (copy .env.example). Usage: see deploy/README.md.
+
+x-app-env: &app-env
+  DEBUG: "0"
+  SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+  IDENTIFIER_HASH_SALT: ${IDENTIFIER_HASH_SALT:?set IDENTIFIER_HASH_SALT in .env}
+  ALLOWED_HOSTS: ${DOMAIN:?set DOMAIN in .env}
+  CSRF_TRUSTED_ORIGINS: https://${DOMAIN}
+  PUBLIC_BASE_URL: https://${DOMAIN}
+  ADMIN_URL: ${ADMIN_URL:?set ADMIN_URL in .env}
+  TRUST_X_FORWARDED_FOR: "1"
+  POSTGRES_HOST: db
+  POSTGRES_DB: ${DB_NAME:-verify}
+  REDIS_URL: redis://redis:6379/0
+  DB_APP_ROLE: verify_app
+  AUTHORITY_NAME: ${AUTHORITY_NAME:-State Police Command (pilot)}
+  CONTROL_ROOM_PHONE: ${CONTROL_ROOM_PHONE:-0700-000-0000}
+  USSD_CODE: ${USSD_CODE:-*000#}
+  SMS_NUMBER: ${SMS_NUMBER:-00000}
+  IS_PROTOTYPE: ${IS_PROTOTYPE:-1}
+  PUBLIC_SHOW_PHOTO: ${PUBLIC_SHOW_PHOTO:-0}
+  GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
+  AUDIT_ANCHOR_WEBHOOK: ${AUDIT_ANCHOR_WEBHOOK:-}
+  SCHEDULER_HOUR: ${SCHEDULER_HOUR:-2}
+  WEB_CONCURRENCY: ${WEB_CONCURRENCY:-3}
+
+x-app: &app
+  image: officer-verify:${IMAGE_TAG:-latest}
+  build: .
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  networks: [backend]
+  logging: &logging
+    driver: json-file
+    options: {max-size: "20m", max-file: "5"}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?set DB_SUPERUSER_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:-verify}
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?set DB_OWNER_PASSWORD in .env}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?set DB_APP_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Rate-limit counters only: nothing worth persisting.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    read_only: true
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+    logging: *logging
+
+  migrate:
+    <<: *app
+    command: ["migrate"]
+    restart: "no"
+    environment:
+      <<: *app-env
+      POSTGRES_USER: verify_owner          # only this one-off job uses the owner role
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD}
+    depends_on:
+      db: {condition: service_healthy}
+
+  web:
+    <<: *app
+    command: ["web"]
+    environment:
+      <<: *app-env
+      POSTGRES_USER: verify_app
+      POSTGRES_PASSWORD: ${DB_APP_PASSWORD}
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request as u; u.urlopen(u.Request('http://localhost:8000/healthz', headers={'Host': os.environ['ALLOWED_HOSTS'].split(',')[0]}), timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    # Port 8000 is deliberately not published: only Caddy may reach it.
+
+  scheduler:
+    <<: *app
+    command: ["scheduler"]
+    environment:
+      <<: *app-env
+      POSTGRES_USER: verify_app
+      POSTGRES_PASSWORD: ${DB_APP_PASSWORD}
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web: {condition: service_healthy}
+    networks: [backend]
+    logging: *logging
+
+networks:
+  backend:
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

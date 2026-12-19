@@ -48,7 +48,7 @@ def find_report(reference: str, requester: str):
 
 # ---------- Web ----------
 
-@require_http_methods(["GET", "POST"])
+@require_http_methods(["GET", "HEAD", "POST"])
 def verify_page(request):
     form = VerifyForm(request.POST or None)
     result = None
@@ -63,7 +63,7 @@ def qr_page(request, token):
     return _no_store(render(request, "public/verify.html", {"form": VerifyForm(), "result": result, "via_qr": True}))
 
 
-@require_http_methods(["GET", "POST"])
+@require_http_methods(["GET", "HEAD", "POST"])
 def report_page(request):
     form = ReportForm(request.POST or None)
     if request.method == "POST":
@@ -77,7 +77,7 @@ def report_page(request):
     return _no_store(render(request, "public/report.html", {"form": form}))
 
 
-@require_http_methods(["GET", "POST"])
+@require_http_methods(["GET", "HEAD", "POST"])
 def report_status_page(request):
     form = ReportStatusForm(request.POST or None)
     report, searched = None, False

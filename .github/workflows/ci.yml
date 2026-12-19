@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: verify
+          POSTGRES_PASSWORD: verify
+          POSTGRES_DB: verify
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U verify" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DEBUG: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Check for missing migrations
+        run: python manage.py makemigrations --check --dry-run
+      - name: Tests (SQLite)
+        run: python manage.py test
+      - name: Tests (PostgreSQL)
+        run: python manage.py test
+        env:
+          POSTGRES_DB: verify
+          POSTGRES_USER: verify
+          POSTGRES_PASSWORD: verify
+          POSTGRES_HOST: localhost
+
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  image:
+    runs-on: ubuntu-latest
+    needs: [backend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the production image
+        run: docker build -t officer-verify:ci .
+      - name: Image refuses to start with an unsafe configuration
+        run: |
+          set +e
+          docker run --rm -e SECRET_KEY=x -e ALLOWED_HOSTS=localhost officer-verify:ci check --deploy --fail-level ERROR
+          test $? -ne 0

@@ -1,0 +1,22 @@
+# Caddy gets and renews HTTPS certificates automatically for {$DOMAIN}.
+{$DOMAIN} {
+	encode zstd gzip
+
+	request_body {
+		max_size 1MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# Health checks are for the containers only.
+	respond /healthz 404
+
+	reverse_proxy web:8000
+	# No access log: lines would pair visitors' IP addresses with what they looked up.
+}

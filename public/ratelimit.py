@@ -17,8 +17,10 @@ def allow(bucket: str, key: str) -> bool:
 
 def client_ip(request) -> str:
     # Only trust X-Forwarded-For when deployed behind a proxy you control.
+    # Use the LAST entry: it is the one our own proxy added. Earlier entries
+    # come from the client and can be made up to dodge rate limits.
     if settings.TRUST_X_FORWARDED_FOR:
         fwd = request.META.get("HTTP_X_FORWARDED_FOR", "")
         if fwd:
-            return fwd.split(",")[0].strip()
+            return fwd.split(",")[-1].strip()
     return request.META.get("REMOTE_ADDR", "")

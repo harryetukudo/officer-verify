@@ -1,5 +1,6 @@
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from .models import AppendOnlyError, AuditEntry, record, verify_chain
 
@@ -38,3 +39,15 @@ class AuditChainTests(TestCase):
             return
         AuditEntry.objects.filter(pk=mid.pk)._raw_delete(AuditEntry.objects.db)
         self.assertEqual(verify_chain(), (False, 3))
+
+    def test_writing_needs_no_update_permission(self):
+        # The production app role may only SELECT and INSERT on this table, and
+        # SELECT ... FOR UPDATE requires UPDATE permission on PostgreSQL.
+        record("a", "warm-up")
+        with CaptureQueriesContext(connection) as ctx:
+            record("a", "x")
+        sql = " ".join(q["sql"].upper() for q in ctx.captured_queries)
+        self.assertNotIn("FOR UPDATE", sql)
+        self.assertNotIn("UPDATE ", sql.replace("FOR UPDATE", ""))
+        self.assertNotIn("DELETE", sql)
+

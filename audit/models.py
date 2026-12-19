@@ -69,10 +69,14 @@ def record(actor, action, obj=None, data=None, object_type="", object_id=""):
         object_id = object_id or str(obj.pk)
     actor_name = getattr(actor, "username", None) or str(actor)
     with transaction.atomic():
+        # One writer at a time. On PostgreSQL an advisory lock serialises writers; SQLite
+        # serialises writes itself. The unique `seq` column is a last line of defence.
+        # Do NOT use select_for_update() here: it needs UPDATE permission on the table,
+        # which the production app role deliberately does not have (audit/0003).
         if connection.vendor == "postgresql":
             with connection.cursor() as cur:
                 cur.execute("SELECT pg_advisory_xact_lock(724001)")
-        last = AuditEntry.objects.select_for_update().order_by("-seq").first()
+        last = AuditEntry.objects.order_by("-seq").first()
         entry = AuditEntry(
             seq=(last.seq + 1) if last else 1,
             created_at=timezone.now(),

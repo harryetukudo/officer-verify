@@ -4,6 +4,9 @@ This lets the public check whether someone claiming to be a police officer is on
 
 > **Status:** working prototype with **fictional** demo data. It must not be presented as an official service until the police authority has formally approved and adopted it (see "Before the pilot" below).
 
+## Deploy it
+For production, see **[deploy/README.md](deploy/README.md)**. It's a Docker Compose stack with Caddy (automatic HTTPS), gunicorn, PostgreSQL with separate owner and app roles, Redis, a daily scheduler, backups and CI.
+
 ## Run it locally
 
 ```bash
@@ -17,7 +20,7 @@ export DEBUG=1
 - Public site: http://localhost:8000. Try `DM10001` (active), `DM10003` (suspended) and `DM10004` (sensitive, so it shows "not confirmed").
 - Admin: http://localhost:8000/staff-admin/, as `clerk` / `demo-clerk-pass` or `approver` / `demo-approver-pass`. On first login you set up an authenticator app (see "Two-step login" below).
 - QR link for a card: `manage.py issue_qr DM10001` (add `--png card.png` if `qrcode` is installed).
-- Tests: `manage.py test` (56 tests, on SQLite and on PostgreSQL). The mobile app has its own tests (`cd mobile && flutter test`).
+- Tests: `manage.py test` (71 tests, on SQLite and on PostgreSQL). The mobile app has its own tests (`cd mobile && flutter test`).
 - PostgreSQL: set `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_HOST`.
 
 ## How it is built
@@ -70,8 +73,8 @@ GET  /api/v1/reports/<reference>
 - Hosting location, and a check on whether any data leaves Nigeria.
 
 **Security work still to do**
-- A separate database role for the app with no `TRUNCATE` or `ALTER` rights on the audit table. Also anchor the audit chain head daily somewhere off the server, such as write-once storage or a signed email to the authority.
-- Redis for shared rate limits, alerts when one number is looked up from many places, and CAPTCHA on the web after repeated failures.
+- Alerts when one service number is looked up from many places, and CAPTCHA on the web after repeated failures.
+- PostgreSQL-level auditing (for example `pgaudit`) on the register tables, so a change made directly in the database is also recorded (see `deploy/README.md`).
 - An independent penetration test before launch.
 
 **Product work**

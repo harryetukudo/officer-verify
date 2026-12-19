@@ -2,4 +2,7 @@ Django>=5.2,<6
 psycopg[binary]>=3.2
 django-otp>=1.6,<2
 qrcode>=7.4
-# optional: pillow for `issue_qr --png`; redis for shared rate limits
+gunicorn>=23,<24
+whitenoise>=6.8,<7
+redis>=5.2,<7
+# optional: pillow for `issue_qr --png`

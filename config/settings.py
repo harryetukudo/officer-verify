@@ -33,10 +33,12 @@ INSTALLED_APPS = [
     "audit",
     "registry",
     "public",
+    "ops",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -73,6 +75,8 @@ else:  # local development only
     DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
 
 # Use Redis in production so rate limits are shared across servers.
+# Rate limits live in the cache. In production use Redis so every server process shares
+# the same counts (the default in-memory cache gives each process its own).
 if env("REDIS_URL"):
     CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": env("REDIS_URL")}}
 
@@ -89,6 +93,11 @@ USE_I18N = True
 USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
+                    if not DEBUG else "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Security
@@ -101,9 +110,34 @@ if not DEBUG:
     SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", True)
     SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = 60 * 60 * 24 * 365
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    # HSTS preload is a long-term commitment for the authority's domain: decide it with them.
+    SILENCED_SYSTEM_CHECKS = ["security.W021"]
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_REDIRECT_EXEMPT = [r"^healthz$"]  # internal health checks use plain http
+CSRF_TRUSTED_ORIGINS = [o for o in env("CSRF_TRUSTED_ORIGINS", "").split(",") if o]
 TRUST_X_FORWARDED_FOR = env_bool("TRUST_X_FORWARDED_FOR", False)
 ADMIN_URL = env("ADMIN_URL", "staff-admin/")
+
+# Logs go to stdout for the container platform to collect.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"plain": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "root": {"handlers": ["console"], "level": env("LOG_LEVEL", "INFO")},
+    "loggers": {
+        "django.server": {"level": "WARNING"},
+        "django.request": {"level": "WARNING"},  # 4xx/5xx with tracebacks
+    },
+}
+
+# Daily jobs (run_scheduler): hour of the day, in TIME_ZONE.
+SCHEDULER_HOUR = int(env("SCHEDULER_HOUR", "2"))
+# Optional: the audit chain's latest hash is POSTed here daily, so a copy lives off this server.
+AUDIT_ANCHOR_WEBHOOK = env("AUDIT_ANCHOR_WEBHOOK", "")
+# Postgres role the running app uses (no UPDATE/DELETE on the audit table). Empty for local development.
+DB_APP_ROLE = env("DB_APP_ROLE", "")
 
 # ---- Platform settings ----
 AUTHORITY_NAME = env("AUTHORITY_NAME", "State Police Command (pilot)")

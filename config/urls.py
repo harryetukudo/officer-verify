@@ -3,12 +3,14 @@ from django.contrib import admin
 from django.urls import path
 
 from accounts import views as account_views
+from ops.views import healthz
 from public import views
 
 admin.site.site_header = f"{settings.AUTHORITY_NAME} · Officer register"
 admin.site.site_title = "Officer register"
 
 urlpatterns = [
+    path("healthz", healthz, name="healthz"),
     path("", views.verify_page, name="verify"),
     path("v/<str:token>", views.qr_page, name="qr"),
     path("report/", views.report_page, name="report"),

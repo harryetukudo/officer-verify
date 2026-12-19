@@ -72,6 +72,9 @@ class PublicTests(TestCase):
         self.assertNotIn("10.1.2.3", log.requester_hash)
         self.assertEqual(len(log.requester_hash), 64)
 
+    def test_head_requests_work_for_uptime_monitors(self):
+        self.assertEqual(self.client.head("/").status_code, 200)
+
     def test_web_page(self):
         resp = self.client.post("/", {"service_number": "AB1"})
         self.assertContains(resp, "Registered officer")
